@@ -25,6 +25,8 @@ namespace NeonAudioSwitcher
         delegate int SetPersistedFn(IntPtr self, int pid, int flow, int role, IntPtr deviceId);
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         delegate int GetPersistedFn(IntPtr self, int pid, int flow, int role, out IntPtr deviceId);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        delegate int ClearAllFn(IntPtr self);
 
         // 21H2 이후 / 이전 빌드의 인터페이스 GUID (메서드 배치는 같음)
         static readonly Guid[] FactoryIids = {
@@ -35,6 +37,7 @@ namespace NeonAudioSwitcher
         // IInspectable 6개 + 미사용 메서드 19개 다음
         const int SlotSet = 25;
         const int SlotGet = 26;
+        const int SlotClearAll = 27;
 
         const string Prefix = @"\\?\SWD#MMDEVAPI#";
         const string RenderSuffix = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
@@ -43,6 +46,7 @@ namespace NeonAudioSwitcher
         static bool tried;
         static SetPersistedFn setFn;
         static GetPersistedFn getFn;
+        static ClearAllFn clearAllFn;
 
         public static bool Available
         {
@@ -70,6 +74,8 @@ namespace NeonAudioSwitcher
                             Marshal.ReadIntPtr(vt, SlotSet * IntPtr.Size), typeof(SetPersistedFn));
                         getFn = (GetPersistedFn)Marshal.GetDelegateForFunctionPointer(
                             Marshal.ReadIntPtr(vt, SlotGet * IntPtr.Size), typeof(GetPersistedFn));
+                        clearAllFn = (ClearAllFn)Marshal.GetDelegateForFunctionPointer(
+                            Marshal.ReadIntPtr(vt, SlotClearAll * IntPtr.Size), typeof(ClearAllFn));
                         break;
                     }
                 }
@@ -121,6 +127,15 @@ namespace NeonAudioSwitcher
             finally { if (h != IntPtr.Zero) WindowsDeleteString(h); }
         }
 
+        // Windows에 저장된 앱별 출력 지정을 모두 지움 (설정 → 소리 → 볼륨 믹서의 '초기화'와 같음)
+        public static bool ClearAll()
+        {
+            Ensure();
+            if (factory == IntPtr.Zero || clearAllFn == null) return false;
+            try { applied.Clear(); return clearAllFn(factory) == 0; }
+            catch { return false; }
+        }
+
         // 해당 실행 파일로 떠 있는 모든 프로세스 (크롬처럼 여러 개인 경우 포함)
         public static List<int> PidsOf(string exePath)
         {
@@ -155,9 +170,12 @@ namespace NeonAudioSwitcher
         // ── 새로 뜬 프로세스에도 규칙을 적용 (주기적으로 호출) ──
         static HashSet<string> applied = new HashSet<string>();
 
-        public static void Maintain(List<AppRoute> routes)
+        public static void Maintain(List<AppRoute> routes, List<string> pendingClears)
         {
-            if (routes.Count == 0 || !Available) return;
+            if ((routes.Count == 0 && pendingClears.Count == 0) || !Available) return;
+            // 꺼져 있을 때 규칙을 지운 앱: Windows가 앱별 지정을 계속 기억하므로 앱이 뜨면 지워 준다
+            foreach (var exe in pendingClears.ToArray())
+                if (ApplyToExe(exe, null) > 0) pendingClears.Remove(exe);
             var alive = new HashSet<string>();
             foreach (var r in routes)
             {

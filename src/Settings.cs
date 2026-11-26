@@ -189,6 +189,7 @@ namespace NeonAudioSwitcher
         public Dictionary<string, Hotkey> Keys = new Dictionary<string, Hotkey>();
         public List<Profile> Profiles = new List<Profile>();
         public List<AppRoute> Routes = new List<AppRoute>();
+        public List<string> RouteClears = new List<string>();   // 다음에 실행되면 앱별 지정을 지울 앱
         public List<AppTrigger> Triggers = new List<AppTrigger>();
         public bool TriggerRestore = true;          // 앱이 꺼지면 원래 장치로
         public bool AutoSwitch = false;             // 장치 연결/해제 시 우선순위대로 자동 전환
@@ -281,6 +282,7 @@ namespace NeonAudioSwitcher
                 sb.AppendLine("hideDockFullscreen=" + (HideDockFullscreen ? 1 : 0));
                 if (DockX != int.MinValue) { sb.AppendLine("dockX=" + DockX); sb.AppendLine("dockY=" + DockY); }
                 sb.AppendLine("triggerRestore=" + (TriggerRestore ? 1 : 0));
+                if (RouteClears.Count > 0) sb.AppendLine("routeClears=" + Esc(string.Join("|", RouteClears.ToArray())));
                 sb.AppendLine("autoSwitch=" + (AutoSwitch ? 1 : 0));
                 sb.AppendLine("outPriority=" + string.Join(";", OutPriority.ToArray()));
                 sb.AppendLine("micPriority=" + string.Join(";", MicPriority.ToArray()));
@@ -381,6 +383,7 @@ namespace NeonAudioSwitcher
                         else if (k == "dockX") int.TryParse(v, out s.DockX);
                         else if (k == "dockY") int.TryParse(v, out s.DockY);
                         else if (k == "triggerRestore") s.TriggerRestore = v == "1";
+                        else if (k == "routeClears") { s.RouteClears.Clear(); foreach (var x in v.Split('|')) if (x.Trim().Length > 0) s.RouteClears.Add(x.Trim()); }
                         else if (k == "autoSwitch") s.AutoSwitch = v == "1";
                         else if (k == "outPriority") s.OutPriority = SplitIds(v);
                         else if (k == "micPriority") s.MicPriority = SplitIds(v);

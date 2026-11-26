@@ -84,7 +84,16 @@ namespace NeonAudioSwitcher
                 Route.AddHeader("이 앱만 다른 장치로");
                 foreach (var d in shell.OutDevices) Route.Add(d.Name, d.Id);
                 var rule = App.S.RouteFor(g.ExePath);
-                if (rule == null) Route.SelectValue("");
+                // 이 앱에 규칙이 없어도 Windows 설정이나 예전 지정이 남아 있을 수 있으니 실제 상태를 보여 준다
+                string pinned = rule == null && g.Pid > 0 ? AppRouting.GetForPid(g.Pid) : null;
+                if (pinned != null)
+                {
+                    foreach (var d in shell.OutDevices)
+                        if (string.Equals(d.Id, pinned, StringComparison.OrdinalIgnoreCase)) pinned = d.Id;
+                    Route.SelectValue(pinned);
+                    if (Route.SelectedValue == null) Route.SelectText("다른 장치 (연결 안 됨)");
+                }
+                else if (rule == null) Route.SelectValue("");
                 else
                 {
                     Route.SelectValue(rule.DeviceId);
@@ -958,6 +967,14 @@ namespace NeonAudioSwitcher
                 return;
             }
             Note("지정한 앱은 기본 장치와 상관없이 항상 그 장치로 소리가 나갑니다.\n예) 디스코드는 헤드셋, 유튜브(브라우저)는 스피커.  일부 앱은 다시 실행해야 적용돼요.");
+
+            var reset = new NeonButton();
+            reset.Text = "모든 앱을 기본 장치로 되돌리기";
+            reset.Bounds = new Rectangle(0, y, 240, 36);
+            reset.Click += delegate { shell.ResetAllRoutes(); Rebuild(); };
+            Add(reset);
+            new ToolTip().SetToolTip(reset, "이 앱의 규칙과 Windows 설정에 남아 있는 앱별 출력 지정을 모두 지워요.\n장치를 바꿨는데 특정 앱만 소리가 안 옮겨 갈 때 쓰세요.");
+            y += 46;
 
             var outs = shell.OutDevices;
             foreach (var r0 in S.Routes.ToList())

@@ -172,7 +172,7 @@ namespace NeonAudioSwitcher
             {
                 RefreshDevices(false);
                 CheckTriggers();
-                if (++pollCount % 2 == 0) AppRouting.Maintain(S.Routes);
+                if (++pollCount % 2 == 0) MaintainRoutes();
                 if (pollCount % 5 == 0 && volDirty) { volDirty = false; S.Save(); }
             };
             pollTimer.Start();
@@ -189,7 +189,7 @@ namespace NeonAudioSwitcher
 
             RefreshDevices(true);
             if (S.AlsoComm) SyncCommToDefaults();
-            AppRouting.Maintain(S.Routes);
+            MaintainRoutes();
             PlaceDock();
         }
 
@@ -643,6 +643,11 @@ namespace NeonAudioSwitcher
                 string detail = v >= 0 ? string.Format("볼륨 {0}%", (int)Math.Round(v * 100)) : null;
                 if (AudioManager.GetMute(d.Id)) detail = "음소거 상태";
                 if (S.AlsoComm) detail = (detail == null ? "" : detail + "  ·  ") + "통화 장치 포함";
+                if (!isMic)
+                {
+                    int pinned = CountPinnedApps();
+                    if (pinned > 0) detail = "앱별 출력이 지정된 앱 " + pinned + "개는 그대로예요";
+                }
                 Notify(isMic ? "마이크 전환" : "출력 장치 전환", d.Name, d.Kind, detail);
                 RefreshDevices(true);
             }
@@ -811,14 +816,49 @@ namespace NeonAudioSwitcher
                 rule.DeviceId = deviceId;
                 rule.DeviceName = deviceName;
             }
-            S.Save();
             AppRouting.Forget();
             int n = AppRouting.ApplyToExe(exePath, deviceId);
+            // 앱이 꺼져 있으면 Windows에 남은 지정을 지금 지울 수 없으므로, 다음에 실행될 때 지운다
+            S.RouteClears.RemoveAll(x => string.Equals(x, exePath, StringComparison.OrdinalIgnoreCase));
+            if (deviceId == null && n == 0) S.RouteClears.Add(exePath);
+            S.Save();
             string app = SessionManager.FriendlyName(exePath);
             if (n == 0 && deviceId != null)
                 Notify("앱별 출력 저장", app, 5, "앱을 실행하면 " + deviceName + "(으)로 나옵니다");
             else
                 Notify("앱별 출력 변경", app, 5, deviceId == null ? "기본 장치를 따릅니다" : deviceName + "(으)로 출력");
+        }
+
+        void MaintainRoutes()
+        {
+            int before = S.RouteClears.Count;
+            AppRouting.Maintain(S.Routes, S.RouteClears);
+            if (S.RouteClears.Count != before) S.Save();
+        }
+
+        // 모든 앱을 기본 장치 따르기로 (이 앱의 규칙 + Windows에 남아 있는 앱별 지정)
+        public void ResetAllRoutes()
+        {
+            S.Routes.Clear();
+            S.RouteClears.Clear();
+            S.Save();
+            bool ok = AppRouting.ClearAll();
+            Notify(ok ? "앱별 출력 초기화" : "앱별 출력을 초기화하지 못했어요", "모든 앱", 5,
+                ok ? "모든 앱이 기본 장치를 따릅니다. 일부 앱은 다시 실행해야 적용돼요." : null);
+        }
+
+        // 지금 소리를 내는 앱 중 기본 장치를 따르지 않는(앱별로 지정된) 앱 수
+        int CountPinnedApps()
+        {
+            if (!AppRouting.Available) return 0;
+            int n = 0;
+            var groups = SessionManager.GetGroups();
+            foreach (var g in groups)
+            {
+                if (!g.IsSystem && g.Pid > 0 && AppRouting.GetForPid(g.Pid) != null) n++;
+                g.Dispose();
+            }
+            return n;
         }
 
         // ───────────── 단축키 ─────────────
